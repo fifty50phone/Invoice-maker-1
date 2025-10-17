@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fifty Fifty POS</title>
+
+  <!-- Tailwind via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Manifest & Service Worker -->
+  <link rel="manifest" href="manifest.json" />
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('service-worker.js');
+      });
+    }
+  </script>
+
+  <style>
+    @media print {
+      body {
+        width: 72mm;
+        margin: 0;
+        padding: 0;
+        font-size: 12px;
+      }
+      .no-print {
+        display: none;
+      }
+    }
+  </style>
+</head>
+<body class="bg-gray-100 text-gray-900 flex flex-col items-center min-h-screen">
+
+  <!-- Header -->
+  <header class="w-full bg-purple-900 text-white py-3 flex flex-col items-center shadow-md">
+    <img src="logo.png" alt="Logo" class="w-24 h-auto mb-2" />
+    <h1 class="text-xl font-bold">Fifty Fifty POS</h1>
+    <p class="text-xs">Fifty Fifty Phone LLC<br>At Timar Street, Hili, Al Ain, UAE<br>TRN: 100254122300003</p>
+  </header>
+
+  <!-- Main Section -->
+  <main class="w-full max-w-md bg-white shadow-md rounded-lg p-4 mt-4 flex flex-col gap-3">
+
+    <!-- Add Item Form -->
+    <div class="no-print">
+      <h2 class="text-lg font-semibold mb-2">Add Item</h2>
+      <div class="grid grid-cols-4 gap-2 mb-2">
+        <input id="itemName" type="text" placeholder="Name" class="col-span-2 border p-1 rounded text-sm">
+        <input id="itemQty" type="number" placeholder="Qty" value="1" min="1" class="border p-1 rounded text-sm">
+        <input id="itemPrice" type="number" placeholder="Price" step="0.01" class="border p-1 rounded text-sm">
+      </div>
+      <button id="addItemBtn" class="bg-purple-800 text-white py-1 px-3 rounded w-full">Add</button>
+    </div>
+
+    <!-- Item List -->
+    <div id="itemList" class="border rounded p-2 text-sm">
+      <p class="text-center text-gray-500">No items yet</p>
+    </div>
+
+    <!-- Totals -->
+    <div class="border-t pt-2 text-sm">
+      <div class="flex justify-between"><span>Subtotal:</span> <span id="subtotal">0.00 AED</span></div>
+      <div class="flex justify-between"><span>VAT (5%):</span> <span id="vat">0.00 AED</span></div>
+      <div class="flex justify-between font-semibold text-purple-800"><span>Total:</span> <span id="total">0.00 AED</span></div>
+    </div>
+
+    <!-- Buttons -->
+    <div class="no-print flex flex-col gap-2 mt-2">
+      <button id="printBtn" class="bg-green-600 text-white py-2 rounded">Print Invoice</button>
+      <button id="reprintBtn" class="bg-gray-600 text-white py-2 rounded">Reprint Last Invoice</button>
+      <button id="clearBtn" class="bg-red-700 text-white py-2 rounded">Clear</button>
+    </div>
+  </main>
+
+  <footer class="mt-auto py-3 text-xs text-gray-500">Thank you for shopping with Fifty Fifty Phone LLC</footer>
+
+  <script>
+    const itemListEl = document.getElementById('itemList');
+    const subtotalEl = document.getElementById('subtotal');
+    const vatEl = document.getElementById('vat');
+    const totalEl = document.getElementById('total');
+    const addItemBtn = document.getElementById('addItemBtn');
+    const printBtn = document.getElementById('printBtn');
+    const reprintBtn = document.getElementById('reprintBtn');
+    const clearBtn = document.getElementById('clearBtn');
+
+    let items = JSON.parse(localStorage.getItem('lastInvoiceItems')) || [];
+    let invoiceNumber = parseInt(localStorage.getItem('invoiceNumber') || '1');
+
+    function renderItems() {
+      if (items.length === 0) {
+        itemListEl.innerHTML = '<p class="text-center text-gray-500">No items yet</p>';
+        subtotalEl.textContent = '0.00 AED';
+        vatEl.textContent = '0.00 AED';
+        totalEl.textContent = '0.00 AED';
+        return;
+      }
+      let html = '<table class="w-full text-xs"><tr class="border-b"><th align="left">Item</th><th>Qty</th><th>Price</th><th>Total</th></tr>';
+      let subtotal = 0;
+      items.forEach((item, i) => {
+        const line = item.qty * item.price;
+        subtotal += line;
+        html += `<tr><td>${item.name}</td><td align="center">${item.qty}</td><td align="right">${item.price.toFixed(2)}</td><td align="right">${line.toFixed(2)}</td></tr>`;
+      });
+      html += '</table>';
+      itemListEl.innerHTML = html;
+      const vat = subtotal * 0.05;
+      const total = subtotal + vat;
+      subtotalEl.textContent = subtotal.toFixed(2) + ' AED';
+      vatEl.textContent = vat.toFixed(2) + ' AED';
+      totalEl.textContent = total.toFixed(2) + ' AED';
+    }
+
+    function saveInvoice() {
+      localStorage.setItem('lastInvoiceItems', JSON.stringify(items));
+    }
+
+    addItemBtn.addEventListener('click', () => {
+      const name = document.getElementById('itemName').value.trim();
+      const qty = parseFloat(document.getElementById('itemQty').value);
+      const price = parseFloat(document.getElementById('itemPrice').value);
+      if (!name || qty <= 0 || price <= 0) return alert('Enter valid item details.');
+      items.push({ name, qty, price });
+      saveInvoice();
+      renderItems();
+      document.getElementById('itemName').value = '';
+      document.getElementById('itemQty').value = 1;
+      document.getElementById('itemPrice').value = '';
+    });
+
+    clearBtn.addEventListener('click', () => {
+      if (confirm('Clear all items?')) {
+        items = [];
+        saveInvoice();
+        renderItems();
+      }
+    });
+
+    printBtn.addEventListener('click', () => {
+      if (items.length === 0) return alert('No items to print.');
+      const date = new Date();
+      const formattedDate = date.toLocaleString();
+      const subtotal = items.reduce((sum, i) => sum + i.qty * i.price, 0);
+      const vat = subtotal * 0.05;
+      const total = subtotal + vat;
+      const receipt = `
+        <div style="width:72mm;font-family:monospace">
+          <div style="text-align:center">
+            <img src="logo.png" style="width:60px;height:auto"><br>
+            <strong>Fifty Fifty Phone LLC</strong><br>
+            At Timar Street, Hili, Al Ain, UAE<br>
+            TRN: 100254122300003<br>
+            -------------------------------<br>
+            Invoice #: ${invoiceNumber}<br>
+            Date: ${formattedDate}<br>
+            -------------------------------<br>
+          </div>
+          <table style="width:100%;font-size:12px">
+            ${items.map(i => `<tr><td>${i.name}</td><td align="right">${i.qty}×${i.price.toFixed(2)}</td></tr>`).join('')}
+          </table>
+          -------------------------------<br>
+          Subtotal: ${subtotal.toFixed(2)} AED<br>
+          VAT (5%): ${vat.toFixed(2)} AED<br>
+          <strong>Total: ${total.toFixed(2)} AED</strong><br>
+          -------------------------------<br>
+          Thank you for shopping with Fifty Fifty Phone LLC
+        </div>
+      `;
+      const printWin = window.open('', '', 'width=400,height=600');
+      printWin.document.write(receipt);
+      printWin.print();
+      printWin.close();
+      localStorage.setItem('lastInvoiceItems', JSON.stringify(items));
+      localStorage.setItem('lastInvoiceHTML', receipt);
+      invoiceNumber++;
+      localStorage.setItem('invoiceNumber', invoiceNumber);
+    });
+
+    reprintBtn.addEventListener('click', () => {
+      const lastInvoice = localStorage.getItem('lastInvoiceHTML');
+      if (!lastInvoice) return alert('No invoice found to reprint.');
+      const win = window.open('', '', 'width=400,height=600');
+      win.document.write(lastInvoice);
+      win.print();
+      win.close();
+    });
+
+    renderItems();
+  </script>
+</body>
+</html>
